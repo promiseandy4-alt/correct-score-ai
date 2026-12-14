@@ -1,8 +1,43 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#07110d"><link rel="manifest" href="manifest.json"><title>Correct Score AI</title><style>
 :root{color-scheme:dark;--bg:#07110d;--panel:#102017;--line:#294031;--green:#b7f36b;--muted:#9aab9f}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#193b27,#07110d 60%);color:#f3f7f3;font-family:-apple-system,BlinkMacSystemFont,sans-serif}main{max-width:700px;margin:auto;padding:22px 15px 45px}.brand{color:var(--green);font-size:13px;font-weight:800;letter-spacing:2px;margin-bottom:28px}h1{font-size:30px;margin:0 0 8px}.muted,p{color:var(--muted);font-size:13px;line-height:1.55}.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:17px;margin:15px 0}h2{font-size:17px;margin:0 0 8px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}label{font-size:11px;color:#b9c8bc}input{width:100%;padding:13px;margin-top:6px;background:#08130d;border:1px solid var(--line);border-radius:10px;color:white;font-size:16px}button{border:0;border-radius:11px;padding:14px;background:var(--green);color:#10200f;font-weight:800;width:100%;margin-top:14px;font-size:14px}.result{display:none}.hero{text-align:center;color:var(--green);font-size:42px;font-weight:900;margin:15px}.scores{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.score{background:#09140e;border:1px solid var(--line);border-radius:12px;padding:13px 5px;text-align:center}.score b{display:block;font-size:23px}.score small{color:var(--muted);font-size:10px}.warn{border-left:3px solid #d7aa5a;padding:10px;background:#241f13;color:#ead9b5;font-size:11px;line-height:1.5}.tag{font-size:10px;color:var(--green);border:1px solid #49623f;padding:6px 9px;border-radius:20px;float:right}
 </style></head><body><main><div class="brand">⚽ CORRECT SCORE AI <span class="tag">BETA 0.1</span></div><h1>Read the game.<br><span style="color:var(--green)">Not the hype.</span></h1><p>Correct-score probability analysis using a Poisson goal model.</p>
-<section class="card"><h2>Match analysis</h2><p>Enter team names and expected goals. These values are assumptions, not live statistics.</p><div class="grid"><label>HOME TEAM<input id="home" value="Arsenal"></label><label>AWAY TEAM<input id="away" value="Chelsea"></label><label>HOME EXPECTED GOALS<input id="lh" type="number" min=".1" max="5" step=".05" value="1.65"></label><label>AWAY EXPECTED GOALS<input id="la" type="number" min=".1" max="5" step=".05" value="1.10"></label></div><button onclick="calc()">Calculate score probabilities</button></section>
-<section class="card result" id="result"><p id="fixture" style="text-align:center"></p><div class="hero" id="hero"></div><p id="prob" style="text-align:center"></p><h2>Top 3 scorelines</h2><div class="scores" id="scores"></div><p class="warn">Probabilities are estimates, not guarantees. Exact scores are highly uncertain. This tool does not recommend stakes or promise betting returns.</p></section>
+
+<section class="card">
+  <h2>Match analysis</h2>
+  <p>Enter the two teams to generate an automatic prediction using recent match results.</p>
+
+  <div class="grid">
+    <label>HOME TEAM
+      <input id="home" value="Arsenal">
+    </label>
+
+    <label>AWAY TEAM
+      <input id="away" value="Chelsea">
+    </label>
+  </div>
+
+  <button onclick="calc()">Generate automatic prediction</button>
+</section>
+
+
+<section class="card result" id="result">
+  <p id="fixture" style="text-align:center"></p>
+  <div class="hero" id="hero"></div>
+  <p id="prob" style="text-align:center"></p>
+
+  <h2>Top 3 scorelines</h2>
+  <div class="scores" id="scores"></div>
+
+  <h2>Match outcome probabilities</h2>
+  <div id="outcomes"></div>
+
+  <p class="warn">
+    Probabilities are estimates, not guarantees.
+    Exact scores are highly uncertain.
+    This tool does not recommend stakes or promise betting returns.
+  </p>
+</section>
+
 <section class="card">
 <h2>Worldwide data connection</h2>
 <p id="connection">Checking backend connection...</p>
@@ -23,7 +58,69 @@ Track forecasts against actual results. No model can guarantee an outcome.
 </main>
 <script>
 function fact(n){let x=1;for(let i=2;i<=n;i++)x*=i;return x}function poi(l,k){return Math.exp(-l)*Math.pow(l,k)/fact(k)}
-function calc(){let h=document.getElementById('home').value.trim()||'Home',a=document.getElementById('away').value.trim()||'Away',x=+document.getElementById('lh').value,y=+document.getElementById('la').value;if(!Number.isFinite(x)||!Number.isFinite(y)||x<.1||y<.1||x>5||y>5){alert('Expected goals must be between 0.1 and 5.0');return}let z=[];for(let i=0;i<=7;i++)for(let j=0;j<=7;j++)z.push({s:i+'–'+j,p:poi(x,i)*poi(y,j)});z.sort((a,b)=>b.p-a.p);document.getElementById('fixture').textContent=h+' vs '+a;document.getElementById('hero').textContent=z[0].s;document.getElementById('prob').textContent=(z[0].p*100).toFixed(1)+'% model probability';document.getElementById('scores').innerHTML=z.slice(0,3).map(v=>'<div class="score"><b>'+v.s+'</b><small>'+(v.p*100).toFixed(1)+'%</small></div>').join('');document.getElementById('result').style.display='block'}calc();
+
+async function calc() {
+  const home = document.getElementById("home").value.trim();
+  const away = document.getElementById("away").value.trim();
+
+  if (!home || !away) {
+    alert("Please enter both team names.");
+    return;
+  }
+
+  const resultBox = document.getElementById("result");
+  resultBox.style.display = "block";
+  document.getElementById("fixture").textContent =
+    home + " vs " + away;
+  document.getElementById("hero").textContent = "...";
+  document.getElementById("prob").textContent =
+    "Generating automatic prediction...";
+  document.getElementById("scores").textContent = "";
+  document.getElementById("outcomes").textContent = "";
+
+  const toSlug = name =>
+    name.toLowerCase().trim().replace(/\s+/g, "-");
+
+  try {
+    const response = await fetch(
+      BACKEND_URL + "/api/predict?home=" +
+      encodeURIComponent(toSlug(home)) +
+      "&away=" + encodeURIComponent(toSlug(away))
+    );
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || "Prediction failed.");
+    }
+
+    document.getElementById("hero").textContent =
+      data.top_scores[0].score;
+
+    document.getElementById("prob").textContent =
+      data.top_scores[0].probability +
+      "% model probability · Experimental Poisson model";
+
+    document.getElementById("scores").innerHTML =
+      data.top_scores.slice(0, 3).map(item =>
+        '<div class="score"><b>' +
+        item.score +
+        '</b><small>' +
+        item.probability +
+        '%</small></div>'
+      ).join("");
+
+    document.getElementById("outcomes").innerHTML =
+      '<p>Home win: ' + data.outcomes.home_win + '%</p>' +
+      '<p>Draw: ' + data.outcomes.draw + '%</p>' +
+      '<p>Away win: ' + data.outcomes.away_win + '%</p>';
+
+  } catch (error) {
+    document.getElementById("hero").textContent = "Unavailable";
+    document.getElementById("prob").textContent = error.message;
+  }
+}
+
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 
 const BACKEND_URL = "https://promise-correct-score-backend.onrender.com";
