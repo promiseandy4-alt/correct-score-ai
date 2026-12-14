@@ -6,7 +6,21 @@
 <section class="card">
 <h2>Worldwide data connection</h2>
 <p id="connection">Checking backend connection...</p>
-</section><p style="text-align:center;font-size:10px">Track forecasts against actual results. No model can guarantee an outcome.</p></main>
+</section>
+
+<section class="card">
+<h2>🌍 Worldwide Football Fixtures</h2>
+<p>Live scores, completed matches and upcoming games.</p>
+<button onclick="loadFixtures()">Refresh Fixtures</button>
+<div id="fixtures">
+<p>Loading football fixtures...</p>
+</div>
+</section>
+
+<p style="text-align:center;font-size:10px">
+Track forecasts against actual results. No model can guarantee an outcome.
+</p>
+</main>
 <script>
 function fact(n){let x=1;for(let i=2;i<=n;i++)x*=i;return x}function poi(l,k){return Math.exp(-l)*Math.pow(l,k)/fact(k)}
 function calc(){let h=document.getElementById('home').value.trim()||'Home',a=document.getElementById('away').value.trim()||'Away',x=+document.getElementById('lh').value,y=+document.getElementById('la').value;if(!Number.isFinite(x)||!Number.isFinite(y)||x<.1||y<.1||x>5||y>5){alert('Expected goals must be between 0.1 and 5.0');return}let z=[];for(let i=0;i<=7;i++)for(let j=0;j<=7;j++)z.push({s:i+'–'+j,p:poi(x,i)*poi(y,j)});z.sort((a,b)=>b.p-a.p);document.getElementById('fixture').textContent=h+' vs '+a;document.getElementById('hero').textContent=z[0].s;document.getElementById('prob').textContent=(z[0].p*100).toFixed(1)+'% model probability';document.getElementById('scores').innerHTML=z.slice(0,3).map(v=>'<div class="score"><b>'+v.s+'</b><small>'+(v.p*100).toFixed(1)+'%</small></div>').join('');document.getElementById('result').style.display='block'}calc();
@@ -27,4 +41,67 @@ fetch(BACKEND_URL)
     document.getElementById("connection").textContent =
       "Backend connection failed. Please try again.";
   });
+  
+async function loadFixtures() {
+  const container = document.getElementById("fixtures");
+  container.textContent = "Loading football fixtures...";
+
+  try {
+    const response = await fetch(
+      BACKEND_URL + "/api/fixtures"
+    );
+
+    if (!response.ok) {
+      throw new Error("Could not load fixtures");
+    }
+
+    const result = await response.json();
+
+    if (!result.success || !Array.isArray(result.data)) {
+      throw new Error("Invalid fixture data");
+    }
+
+    if (result.data.length === 0) {
+      container.textContent = "No fixtures available today.";
+      return;
+    }
+
+    container.innerHTML = "";
+
+    result.data.forEach(match => {
+      const card = document.createElement("div");
+      card.className = "score";
+      card.style.marginTop = "10px";
+
+      const league = document.createElement("p");
+      league.textContent = match.league_name || "Football";
+
+      const teams = document.createElement("b");
+      teams.textContent =
+        match.home_team + "  vs  " + match.away_team;
+
+      const score = document.createElement("p");
+      score.textContent =
+        match.home_score !== null &&
+        match.away_score !== null
+          ? match.home_score + " - " + match.away_score
+          : "Kick-off pending";
+
+      const status = document.createElement("small");
+      status.textContent =
+        (match.status || "Scheduled") +
+        (match.minute ? " · " + match.minute : "");
+
+      card.append(league, teams, score, status);
+      container.appendChild(card);
+    });
+
+  } catch (error) {
+    container.textContent =
+      "Unable to load fixtures. Please try again.";
+  }
+}
+
+loadFixtures();
+
 </script></body></html>
