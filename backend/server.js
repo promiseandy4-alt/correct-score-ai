@@ -1,4 +1,5 @@
 
+
 const express = require("express");
 const cors = require("cors");
 
@@ -24,9 +25,41 @@ app.get("/api/fixtures", async (req, res) => {
     });
   }
 
-  res.json({
-    message: "Backend connected. SportAPI integration is the next step."
-  });
+  const date = req.query.date ||
+    new Date().toISOString().slice(0, 10);
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return res.status(400).json({
+      error: "Date must use YYYY-MM-DD format"
+    });
+  }
+
+  try {
+    const response = await fetch(
+      `https://sportapi.ai/api/fixtures/date/${date}`,
+      {
+        headers: {
+          "X-Api-Key": apiKey
+        }
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      return res.status(response.status).json({
+        error: "SportAPI request failed",
+        details: data
+      });
+    }
+
+    res.json(data);
+
+  } catch (error) {
+    res.status(502).json({
+      error: "Unable to connect to SportAPI"
+    });
+  }
 });
 
 app.listen(PORT, () => {
