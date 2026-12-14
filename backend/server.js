@@ -131,6 +131,7 @@ function poissonProbability(goals, expectedGoals) {
   );
 }
 
+
 function getTeamStats(data, slug) {
   const results = Array.isArray(data.results)
     ? data.results
@@ -151,6 +152,14 @@ function getTeamStats(data, slug) {
   let scored = 0;
   let conceded = 0;
   let matches = 0;
+
+  let homeScored = 0;
+  let homeConceded = 0;
+  let homeMatches = 0;
+
+  let awayScored = 0;
+  let awayConceded = 0;
+  let awayMatches = 0;
 
   for (const match of results) {
     const homeScore = Number(match.home_score);
@@ -184,10 +193,19 @@ function getTeamStats(data, slug) {
       scored += homeScore;
       conceded += awayScore;
       matches++;
+
+      homeScored += homeScore;
+      homeConceded += awayScore;
+      homeMatches++;
+
     } else if (isAway && !isHome) {
       scored += awayScore;
       conceded += homeScore;
       matches++;
+
+      awayScored += awayScore;
+      awayConceded += homeScore;
+      awayMatches++;
     }
   }
 
@@ -200,9 +218,30 @@ function getTeamStats(data, slug) {
   return {
     matches,
     scored: scored / matches,
-    conceded: conceded / matches
+    conceded: conceded / matches,
+
+    home: {
+      matches: homeMatches,
+      scored: homeMatches
+        ? homeScored / homeMatches
+        : scored / matches,
+      conceded: homeMatches
+        ? homeConceded / homeMatches
+        : conceded / matches
+    },
+
+    away: {
+      matches: awayMatches,
+      scored: awayMatches
+        ? awayScored / awayMatches
+        : scored / matches,
+      conceded: awayMatches
+        ? awayConceded / awayMatches
+        : conceded / matches
+    }
   };
 }
+
 
 app.get("/api/predict", async (req, res) => {
   const home = String(req.query.home || "")
@@ -272,21 +311,29 @@ app.get("/api/predict", async (req, res) => {
     const homeStats = getTeamStats(homeData, home);
     const awayStats = getTeamStats(awayData, away);
 
-    const homeExpected = Math.max(
-      0.2,
-      Math.min(
-        4.5,
-        (homeStats.scored + awayStats.conceded) / 2 * 1.10
-      )
-    );
+    
+const homeExpected = Math.max(
+  0.2,
+  Math.min(
+    4.5,
+    (
+      homeStats.home.scored +
+      awayStats.away.conceded
+    ) / 2 * 1.10
+  )
+);
 
-    const awayExpected = Math.max(
-      0.2,
-      Math.min(
-        4.5,
-        (awayStats.scored + homeStats.conceded) / 2 * 0.90
-      )
-    );
+const awayExpected = Math.max(
+  0.2,
+  Math.min(
+    4.5,
+    (
+      awayStats.away.scored +
+      homeStats.home.conceded
+    ) / 2 * 0.90
+  )
+);
+
 
     let scores = [];
     let homeWin = 0;
