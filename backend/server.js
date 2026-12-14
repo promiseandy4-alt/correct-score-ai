@@ -310,28 +310,92 @@ app.get("/api/predict", async (req, res) => {
 
     const homeStats = getTeamStats(homeData, home);
     const awayStats = getTeamStats(awayData, away);
+const homeTeamId = homeData.team?.id;
+const awayTeamId = awayData.team?.id;
 
-    
-const homeExpected = Math.max(
-  0.2,
-  Math.min(
-    4.5,
-    (
-      homeStats.home.scored +
-      awayStats.away.conceded
-    ) / 2 * 1.10
-  )
+if (!homeTeamId || !awayTeamId) {
+  throw new Error("Could not identify both team IDs.");
+}
+    const h2hResponse = await fetch(
+  API_URL + "/fixtures/h2h/" +
+  homeTeamId + "/" + awayTeamId,
+  { headers }
 );
 
-const awayExpected = Math.max(
+const h2hData = await h2hResponse.json();
+
+if (!h2hResponse.ok || h2hData.success === false) {
+  throw new Error("Could not retrieve head-to-head history.");
+}
+
+const h2hMatches = Array.isArray(h2hData.data)
+  ? h2hData.data.filter(match =>
+      ["FT", "AET", "PEN", "PENS"].includes(
+        String(match.status).toUpperCase()
+      ) &&
+      Number.isFinite(Number(match.home_score)) &&
+      Number.isFinite(Number(match.away_score))
+    )
+  : [];
+
+let h2hHomeGoals = 0;
+let h2hAwayGoals = 0;
+let h2hMatchesUsed = 0;
+for (const match of h2hMatches) {
+  if (
+    String(match.home_id) === String(homeTeamId) &&
+    String(match.away_id) === String(awayTeamId)
+  ) {
+    h2hHomeGoals += Number(match.home_score);
+    h2hAwayGoals += Number(match.away_score);
+    h2hMatchesUsed++;
+    
+  } else if (
+    String(match.home_id) === String(awayTeamId) &&
+    String(match.away_id) === String(homeTeamId)
+  ) {
+    h2hHomeGoals += Number(match.away_score);
+    h2hAwayGoals += Number(match.home_score);
+    h2hMatchesUsed++;
+  }
+}
+  
+let homeExpected = (
+  homeStats.home.scored +
+  awayStats.away.conceded
+) / 2 * 1.10;
+
+let awayExpected = (
+  awayStats.away.scored +
+  homeStats.home.conceded
+) / 2 * 0.90;
+
+// Use H2H only when at least 3 completed meetings exist
+if (h2hMatchesUsed >= 3) {
+  const h2hHomeAverage =
+    h2hHomeGoals / h2hMatchesUsed;
+
+  const h2hAwayAverage =
+    h2hAwayGoals / h2hMatchesUsed;
+
+  homeExpected =
+    homeExpected * 0.80 +
+    h2hHomeAverage * 0.20;
+
+  awayExpected =
+    awayExpected * 0.80 +
+    h2hAwayAverage * 0.20;
+}
+
+// Keep expected goals within reasonable limits
+homeExpected = Math.max(
   0.2,
-  Math.min(
-    4.5,
-    (
-      awayStats.away.scored +
-      homeStats.home.conceded
-    ) / 2 * 0.90
-  )
+  Math.min(4.5, homeExpected)
+);
+
+awayExpected = Math.max(
+  0.2,
+  Math.min(4.5, awayExpected)
 );
 
 
@@ -371,9 +435,10 @@ const awayExpected = Math.max(
         away: Number(awayExpected.toFixed(2))
       },
       recent_matches_used: {
-        home: homeStats.matches,
-        away: awayStats.matches
-      },
+  home: homeStats.matches,
+  away: awayStats.matches
+},
+h2h_matches_used: h2hMatchesUsed,
       top_scores: scores.slice(0, 5).map(item => ({
         score: item.score,
         probability: Number(item.probability.toFixed(2))
