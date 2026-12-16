@@ -183,13 +183,26 @@ async function loadFixtures() {
         match.away_score !== null
           ? match.home_score + " - " + match.away_score
           : "Kick-off pending";
+const kickoff = document.createElement("p");
 
+if (match.kickoff_utc) {
+  const kickoffDate = new Date(match.kickoff_utc);
+
+      kickoff.textContent = "Kick-off: " +
+      new Intl.DateTimeFormat(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit"
+      }).format(kickoffDate);
+}
       const status = document.createElement("small");
       status.textContent =
         (match.status || "Scheduled") +
         (match.minute ? " · " + match.minute : "");
 
-      card.append(league, teams, score, status);
+      card.append(league, teams, score, kickoff, status);
       container.appendChild(card);
     });
 
