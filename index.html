@@ -24,7 +24,8 @@
   <p id="fixture" style="text-align:center"></p>
   <div class="hero" id="hero"></div>
   <p id="prob" style="text-align:center"></p>
-
+<h2>Expected Goals</h2>
+<div id="expectedGoals"></div>
   <h2>Top 3 scorelines</h2>
   <div class="scores" id="scores"></div>
 
@@ -77,7 +78,7 @@ async function calc() {
     "Generating automatic prediction...";
   document.getElementById("scores").textContent = "";
   document.getElementById("outcomes").textContent = "";
-
+document.getElementById("expectedGoals").textContent = "";
   const toSlug = name =>
     name.toLowerCase().trim().replace(/\s+/g, "-");
 
@@ -100,7 +101,12 @@ async function calc() {
     document.getElementById("prob").textContent =
       data.top_scores[0].probability +
       "% model probability · Experimental Poisson model";
-
+      
+document.getElementById("expectedGoals").textContent =
+  home + ": " + data.expected_goals.home +
+  " expected goals · " +
+  away + ": " + data.expected_goals.away +
+  " expected goals";
     document.getElementById("scores").innerHTML =
       data.top_scores.slice(0, 3).map(item =>
         '<div class="score"><b>' +
@@ -117,6 +123,7 @@ async function calc() {
 
   } catch (error) {
     document.getElementById("hero").textContent = "Unavailable";
+    document.getElementById("expectedGoals").textContent = "";
     document.getElementById("prob").textContent = error.message;
   }
 }
