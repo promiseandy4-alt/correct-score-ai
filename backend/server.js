@@ -132,115 +132,172 @@ function poissonProbability(goals, expectedGoals) {
 }
 
 
-function getTeamStats(data, slug) {
-  const results = Array.isArray(data.results)
-    ? data.results
-    : [];
 
-  const teamName = (
+function getTeamStats(data, slug) {
+  const results = Array.isArray(data.results) ? data.results : [];
+
+  const teamName =
     data.team?.name ||
     data.team?.team_name ||
-    slug
-  ).toLowerCase();
+    data.team_name ||
+    slug;
 
-  const teamId = String(
+  const teamId =
     data.team?.id ||
     data.team?.team_id ||
-    ""
+    data.team_id;
+
+  const normalize = (value) =>
+    String(value || "").trim().toLowerCase();
+
+  const targetName = normalize(teamName);
+
+  const matches = results
+    .filter((match) => {
+      const status = String(match.status || "").toUpperCase();
+
+      // Exclude penalty-shootout results.
+      if (status !== "FT" && status !== "AET") return false;
+      if (
+  !match.date ||
+  !Number.isFinite(Date.parse(match.date))
+) return false;
+      if (
+  match.home_score === null ||
+  match.home_score === undefined ||
+  match.away_score === null ||
+  match.away_score === undefined ||
+  match.home_score === "" ||
+  match.away_score === ""
+) return false;
+
+const homeScore = Number(match.home_score);
+const awayScore = Number(match.away_score);
+
+if (
+  !Number.isInteger(homeScore) ||
+  !Number.isInteger(awayScore) ||
+  homeScore < 0 ||
+  awayScore < 0
+) return false;
+
+      const homeName = normalize(
+        match.home_team || match.home_team_name
+      );
+
+      const awayName = normalize(
+        match.away_team || match.away_team_name
+      );
+
+      const isHome =
+        (teamId && Number(match.home_id) === Number(teamId)) ||
+        homeName === targetName;
+
+      const isAway =
+        (teamId && Number(match.away_id) === Number(teamId)) ||
+        awayName === targetName;
+
+      if (!isHome && !isAway) return false;
+
+      return true;
+    })
+    .map((match) => {
+      const homeName = normalize(
+        match.home_team || match.home_team_name
+      );
+
+      const isHome =
+        (teamId && Number(match.home_id) === Number(teamId)) ||
+        homeName === targetName;
+
+      return {
+        date: match.date,
+        isHome,
+        scored: isHome
+          ? Number(match.home_score)
+          : Number(match.away_score),
+        conceded: isHome
+          ? Number(match.away_score)
+          : Number(match.home_score)
+      };
+    });
+
+  function calculateAverage(list) {
+    if (!list.length) {
+      return { scored: 0, conceded: 0, count: 0 };
+    }
+
+    const now = Date.now();
+    let totalWeight = 0;
+    let scoredTotal = 0;
+    let concededTotal = 0;
+
+    for (const match of list) {
+      const matchDate = Date.parse(match.date);
+      const ageDays = Number.isFinite(matchDate)
+        ? Math.max(0, (now - matchDate) / 86400000)
+        : 0;
+
+      // Newer matches receive more weight.
+      const weight = Math.pow(0.5, ageDays / 45);
+
+      totalWeight += weight;
+      scoredTotal += match.scored * weight;
+      concededTotal += match.conceded * weight;
+    }
+
+    return {
+      scored: scoredTotal / totalWeight,
+      conceded: concededTotal / totalWeight,
+      count: list.length
+    };
+  }
+
+  function blendVenue(venueStats, overallStats) {
+    if (!venueStats.count) return overallStats;
+
+    if (venueStats.count >= 3) return venueStats;
+
+    const venueWeight =
+      venueStats.count / (venueStats.count + 3);
+
+    return {
+      scored:
+        venueStats.scored * venueWeight +
+        overallStats.scored * (1 - venueWeight),
+
+      conceded:
+        venueStats.conceded * venueWeight +
+        overallStats.conceded * (1 - venueWeight),
+
+      count: venueStats.count
+    };
+  }
+
+  const overall = calculateAverage(matches);
+
+  const homeMatches = matches.filter((match) => match.isHome);
+  const awayMatches = matches.filter((match) => !match.isHome);
+
+  const home = blendVenue(
+    calculateAverage(homeMatches),
+    overall
   );
 
-  let scored = 0;
-  let conceded = 0;
-  let matches = 0;
-
-  let homeScored = 0;
-  let homeConceded = 0;
-  let homeMatches = 0;
-
-  let awayScored = 0;
-  let awayConceded = 0;
-  let awayMatches = 0;
-
-  for (const match of results) {
-    const homeScore = Number(match.home_score);
-    const awayScore = Number(match.away_score);
-
-    if (
-      !Number.isFinite(homeScore) ||
-      !Number.isFinite(awayScore)
-    ) continue;
-
-    const homeId = String(match.home_id || "");
-    const awayId = String(match.away_id || "");
-
-    const homeName = String(
-      match.home_team || ""
-    ).toLowerCase();
-
-    const awayName = String(
-      match.away_team || ""
-    ).toLowerCase();
-
-    const isHome =
-      (teamId && homeId === teamId) ||
-      homeName.includes(teamName);
-
-    const isAway =
-      (teamId && awayId === teamId) ||
-      awayName.includes(teamName);
-
-    if (isHome && !isAway) {
-      scored += homeScore;
-      conceded += awayScore;
-      matches++;
-
-      homeScored += homeScore;
-      homeConceded += awayScore;
-      homeMatches++;
-
-    } else if (isAway && !isHome) {
-      scored += awayScore;
-      conceded += homeScore;
-      matches++;
-
-      awayScored += awayScore;
-      awayConceded += homeScore;
-      awayMatches++;
-    }
-  }
-
-  if (!matches) {
-    throw new Error(
-      "Could not identify recent results for " + slug
-    );
-  }
+  const away = blendVenue(
+    calculateAverage(awayMatches),
+    overall
+  );
 
   return {
+    name: teamName,
     matches,
-    scored: scored / matches,
-    conceded: conceded / matches,
-
-    home: {
-      matches: homeMatches,
-      scored: homeMatches
-        ? homeScored / homeMatches
-        : scored / matches,
-      conceded: homeMatches
-        ? homeConceded / homeMatches
-        : conceded / matches
-    },
-
-    away: {
-      matches: awayMatches,
-      scored: awayMatches
-        ? awayScored / awayMatches
-        : scored / matches,
-      conceded: awayMatches
-        ? awayConceded / awayMatches
-        : conceded / matches
-    }
+    home,
+    away,
+    overall
   };
 }
+
 
 
 app.get("/api/predict", async (req, res) => {
@@ -310,84 +367,31 @@ app.get("/api/predict", async (req, res) => {
 
     const homeStats = getTeamStats(homeData, home);
     const awayStats = getTeamStats(awayData, away);
-const homeTeamId = homeData.team?.id;
-const awayTeamId = awayData.team?.id;
-
-if (!homeTeamId || !awayTeamId) {
-  throw new Error("Could not identify both team IDs.");
+    if (
+  homeStats.matches.length < 3 ||
+  awayStats.matches.length < 3
+) {
+  return res.status(422).json({
+    error: "Not enough completed matches to make a reliable prediction. At least 3 matches are required for each team."
+  });
 }
-    const h2hResponse = await fetch(
-  API_URL + "/fixtures/h2h/" +
-  homeTeamId + "/" + awayTeamId,
-  { headers }
-);
+// H2H is not currently used in score calculations.
+const h2hMatchesUsed = 0;
 
-const h2hData = await h2hResponse.json();
+// Calculate expected goals using recent, venue-specific form.
+// The getTeamStats function already applies recency weighting.
 
-if (!h2hResponse.ok || h2hData.success === false) {
-  throw new Error("Could not retrieve head-to-head history.");
-}
-
-const h2hMatches = Array.isArray(h2hData.data)
-  ? h2hData.data.filter(match =>
-      ["FT", "AET", "PEN", "PENS"].includes(
-        String(match.status).toUpperCase()
-      ) &&
-      Number.isFinite(Number(match.home_score)) &&
-      Number.isFinite(Number(match.away_score))
-    )
-  : [];
-
-let h2hHomeGoals = 0;
-let h2hAwayGoals = 0;
-let h2hMatchesUsed = 0;
-for (const match of h2hMatches) {
-  if (
-    String(match.home_id) === String(homeTeamId) &&
-    String(match.away_id) === String(awayTeamId)
-  ) {
-    h2hHomeGoals += Number(match.home_score);
-    h2hAwayGoals += Number(match.away_score);
-    h2hMatchesUsed++;
-    
-  } else if (
-    String(match.home_id) === String(awayTeamId) &&
-    String(match.away_id) === String(homeTeamId)
-  ) {
-    h2hHomeGoals += Number(match.away_score);
-    h2hAwayGoals += Number(match.home_score);
-    h2hMatchesUsed++;
-  }
-}
-  
 let homeExpected = (
   homeStats.home.scored +
   awayStats.away.conceded
-) / 2 * 1.10;
+) / 2;
 
 let awayExpected = (
   awayStats.away.scored +
   homeStats.home.conceded
-) / 2 * 0.90;
+) / 2;
 
-// Use H2H only when at least 3 completed meetings exist
-if (h2hMatchesUsed >= 3) {
-  const h2hHomeAverage =
-    h2hHomeGoals / h2hMatchesUsed;
-
-  const h2hAwayAverage =
-    h2hAwayGoals / h2hMatchesUsed;
-
-  homeExpected =
-    homeExpected * 0.80 +
-    h2hHomeAverage * 0.20;
-
-  awayExpected =
-    awayExpected * 0.80 +
-    h2hAwayAverage * 0.20;
-}
-
-// Keep expected goals within reasonable limits
+// Keep expected goals within reasonable limits.
 homeExpected = Math.max(
   0.2,
   Math.min(4.5, homeExpected)
@@ -399,11 +403,13 @@ awayExpected = Math.max(
 );
 
 
+
     let scores = [];
     let homeWin = 0;
     let draw = 0;
     let awayWin = 0;
-
+    let totalProbability = 0;
+    
     for (let h = 0; h <= 7; h++) {
       for (let a = 0; a <= 7; a++) {
         const probability =
@@ -414,13 +420,19 @@ awayExpected = Math.max(
           score: h + "-" + a,
           probability: probability * 100
         });
-
+        
+        totalProbability += probability;
+        
         if (h > a) homeWin += probability;
         else if (h === a) draw += probability;
         else awayWin += probability;
       }
     }
-
+if (totalProbability > 0) {
+  homeWin /= totalProbability;
+  draw /= totalProbability;
+  awayWin /= totalProbability;
+}
     scores.sort(
       (a, b) => b.probability - a.probability
     );
@@ -435,8 +447,8 @@ awayExpected = Math.max(
         away: Number(awayExpected.toFixed(2))
       },
       recent_matches_used: {
-  home: homeStats.matches,
-  away: awayStats.matches
+  home: homeStats.matches.length,
+  away: awayStats.matches.length
 },
 h2h_matches_used: h2hMatchesUsed,
       top_scores: scores.slice(0, 5).map(item => ({
